@@ -7,6 +7,8 @@
 
 const ROLES_PLACEHOLDER = 200000000;
 const SERVICES_PLACEHOLDER = 300000000;
+// Control which apps can have add/play/append entries in toolbar
+const ALLOW_ADD_ALL = new Set(['trackinfo', 'youtube', 'youtubemusic', 'spotty', 'spoton', 'qobuz', 'tidal', 'wimp' /*is Tidal*/, 'deezer', 'tracks', 'bandcamp']); // Allow add-all/play-all from 'trackinfo', as Spotty's 'Top Titles' access via 'More' needs this
 
 function browseCanSelect(item) {
     return undefined!=item && (undefined!=item.stdItem || (item.menu && item.menu.length>0));
@@ -178,12 +180,14 @@ function browseActions(view, item, args, count, showWorks, addRoleAndServices, i
                 actions.push({localfiles:true, title:i18n('Local files'), icon:'insert_drive_file', do:{ command:['musicartistinfo', 'localfiles', 'folder:'+args['path']], params:[]}, weight:102});
             }
         }
-        if ((LMS_P_BMIX || LMS_P_LMIX) && !queryParams.party && undefined!=args['artist']) {
+        if ((LMS_P_AM!=undefined || LMS_P_BMIX || LMS_P_LMIX) && !queryParams.party && undefined!=args['artist']) {
             actions.push({title:i18n('Start artist mix'), svg:'music-mix', stdItem:STD_ITEM_MIX,
                            command:["playlist", "play",
-                                     LMS_P_BMIX
-                                         ? "blissmixer://?count=10&dstm=1&artist="+encodeURIComponent(args['artist'])
-                                         : "lastmix://play?artist="+encodeURIComponent(args['artist'])
+                                     LMS_P_AM!=undefined
+                                        ? (LMS_P_AM=='m' ? "audiomusemixer" : "audiomuse") + "://?count=10&dstm=1" + (undefined!=args['artist_id'] ? "&artist_id="+args['artist_id'] : "") + "&artist="+encodeURIComponent(args['artist'])
+                                   : LMS_P_BMIX
+                                        ? "blissmixer://?count=10&dstm=1&artist="+encodeURIComponent(args['artist'])
+                                        : "lastmix://play?artist="+encodeURIComponent(args['artist'])
                                    ], weight:103});
         }
 
@@ -726,7 +730,7 @@ function browseHandleListResponse(view, item, command, resp, prevPage, appendIte
             let trackLimit = resp.items.length>0 && (""+resp.items[0].id).startsWith("track_id:") ? 0 : 2000;
             if (view.tbarActions.length==0 && (trackLimit==0 || (resp.numAudioItems>0 && resp.numAudioItems<=trackLimit)) &&
                 (!item.id || !item.id.startsWith(TOP_ID_PREFIX)) &&
-                ((view.command.command.length>0 && ALLOW_ADD_ALL.has(view.command.command[0])) ||
+                ((view.command.command.length>0 && (ALLOW_ADD_ALL.has(view.command.command[0]) || MIXER_APPS.has(view.command.command[0]))) ||
                  (resp.items[0].presetParams && resp.items[0].presetParams.favorites_url && ALLOW_ADD_ALL.has(resp.items[0].presetParams.favorites_url.split(':')[0]))) ) {
                 view.tbarActions=[ADD_ALL_ACTION, PLAY_ALL_ACTION];
             }
@@ -833,6 +837,15 @@ function browseHandleListResponse(view, item, command, resp, prevPage, appendIte
             view.current.subtitle = resp.listHeader.title_names.join(SEPARATOR)
             view.current.artists = resp.listHeader.title_names;
             view.current.artist_ids = resp.listHeader.title_ids;
+            view.current.subtitleLinks = undefined;
+            if ((!IS_MOBILE || lmsOptions.touchLinks) && undefined!=resp.listHeader.title_ids &&
+                resp.listHeader.title_ids.length==resp.listHeader.title_names.length) {
+                let links = [];
+                for (let i=0, names=resp.listHeader.title_names, ids=resp.listHeader.title_ids, len=names.length; i<len; ++i) {
+                    links.push(buildLink("show_artist", ids[i], names[i], "browse"));
+                }
+                view.current.subtitleLinks = links.join(SEPARATOR_HTML);
+            }
         }
         view.$nextTick(function () {
             view.setBgndCover();
@@ -1147,6 +1160,7 @@ function browseClick(view, item, index, event, ignoreOpenMenu) {
         }
         return;
     }
+    let browseAlbumId = undefined; // Used in call to 'browseLibraryAlbumId' below...
     if (TOP_MYMUSIC_ID==item.id) {
         browseAddHistory(view);
         view.items = view.myMusic;
@@ -1183,6 +1197,8 @@ function browseClick(view, item, index, event, ignoreOpenMenu) {
         // Year from 'More' menu?
         browseAddCategories(view, {id:'year:'+item.actions.go.params.year, title:item.title.split(': ')[1]}, false);
         browseCheckExpand(view);
+    } else if (SECTION_FAVORITES!=item.section && undefined==item.stdItem && undefined!=(browseAlbumId=browseLibraryAlbumId(item))) {
+        browseOpenLibraryAlbum(view, item, index, browseAlbumId, event);
     } else if (item.weblink) {
         openWebLink(item);
     } else if (SECTION_FAVORITES==item.section && !item.isFavFolder && item.presetParams && item.presetParams.favorites_url &&
@@ -1239,6 +1255,66 @@ function browseClick(view, item, index, event, ignoreOpenMenu) {
     } else {
         browseDoClick(view, item, index, event);
     }
+}
+
+// Album ID of a plugin item (e.g. a 3rd party home row) whose 'go' action just lists the tracks of a library album.
+function browseLibraryAlbumId(item) {
+    let go = item.actions ? item.actions.go : undefined;
+    if (undefined==go || undefined==go.cmd || go.cmd.length!=2 || go.cmd[0]!="browselibrary" || go.cmd[1]!="items" ||
+        undefined==go.params || go.params.mode!="tracks" || undefined==go.params.album_id) {
+        return undefined;
+    }
+    // Any other parameter (artist, role, work, etc.) filters the tracks, so is not a plain album listing.
+    for (let key in go.params) {
+        if (key!="mode" && key!="album_id" && key!="library_id" && key!="menu") {
+            return undefined;
+        }
+    }
+    return go.params.album_id;
+}
+
+// Open such an item as if it came from Material's own album lists, so that it gets the same album view (header
+// with artists, genres, and year).
+function browseOpenLibraryAlbum(view, item, index, browseAlbumId, event) {
+    view.fetchingItem = item.id;
+    browseFetchLibraryAlbum(view, browseAlbumId, album => {
+        // Not in the current library? Use the item's own action.
+        browseDoClick(view, undefined==album ? item : album, index, event);
+    }, () => {
+        view.fetchingItem = undefined;
+    });
+}
+
+// Look up a library album as Material's own album item, and call 'found' with it - or with undefined if it can't be
+// found, or none of its tracks are in the current library. 'found' is not called if a newer request has been made
+// meanwhile (the user has moved on). 'done', if given, is always called first.
+function browseFetchLibraryAlbum(view, browseAlbumId, found, done) {
+    let albumId = "album_id:"+browseAlbumId;
+    let params = [albumId, lmsOptions.showAllArtists ? ALBUM_TAGS_ALL_ARTISTS : ALBUM_TAGS];
+    // LMS ignores library_id when looking up an album by its ID, but the album view lists only the tracks in the
+    // current library: count those, so that an album with none of its tracks in the library is not shown empty.
+    let trackParams = [albumId];
+    browseAddLibId(view, params);
+    browseAddLibId(view, trackParams);
+    let reqId = view.nextReqId();
+    Promise.all([lmsList(view.playerId(), ["albums"], params, 0, 1, false, reqId),
+                 lmsList(view.playerId(), ["tracks"], trackParams, 0, 1, false, reqId)]).then(([albums, tracks]) => {
+        if (undefined!=done) {
+            done();
+        }
+        if (!view.isCurrentReq(albums.data)) {
+            return;
+        }
+        let resp = parseBrowseResp(albums.data, undefined, view.options);
+        let inLibrary = undefined!=tracks.data && undefined!=tracks.data.result && parseInt(tracks.data.result.count)>0;
+        found(inLibrary && undefined!=resp && 1==resp.items.length && STD_ITEM_ALBUM==resp.items[0].stdItem ? resp.items[0] : undefined);
+    }).catch(err => {
+        if (undefined!=done) {
+            done();
+        }
+        logError(err, ["albums"], params);
+        found(undefined);
+    });
 }
 
 function browseDoClick(view, item, index, event) {
@@ -1909,6 +1985,21 @@ function browseItemAction(view, act, origItem, index, event, slimBrowseBaseActio
         view.refreshList(false);
         bus.$emit('showMessage', i18n('Reloading'));
     } else {
+        // A plugin item that just lists the tracks of a library album, and shows the multi-disc or works icon? Act on
+        // Material's own album item instead, so that the user is asked which disc or work to use.
+        let browseAlbumId = undefined;
+        if (undefined==item.stdItem && undefined==item.multi && ("album-multi"==item.overlay || "group-multi"==item.overlay) &&
+            SECTION_FAVORITES!=(item.ihe ? item.section : view.current ? view.current.section : undefined) &&
+            (PLAY_ACTION==act || ADD_ACTION==act || INSERT_ACTION==act || PLAY_SHUFFLE_ACTION==act) &&
+            undefined!=(browseAlbumId=browseLibraryAlbumId(item))) {
+            browseFetchLibraryAlbum(view, browseAlbumId, album => {
+                // Not found? Use the item's own action - without the overlay, so that it is not looked up again.
+                browseItemAction(view, act, undefined==album ? Object.assign({}, item, {overlay:undefined}) : album,
+                                 index, event, slimBrowseBaseActions);
+            });
+            return;
+        }
+
         // If we are acting on a multi-disc album, prompt which disc we should act on
         if (item.multi && (view.isTop || !view.current.id.startsWith("album_id:")) && (PLAY_ACTION==act || ADD_ACTION==act || INSERT_ACTION==act || PLAY_SHUFFLE_ACTION==act)) {
             var command = browseBuildCommand(view, item);
@@ -3244,6 +3335,7 @@ function browseFetchExtra(view, fetchArtists) {
         }
         return;
     }
+
     let title = item.noReleaseGrouping ? item.title.split(SEPARATOR)[0] : item.title;
     lmsCommand("", ["material-skin", "similar", "artist:"+title]).then(({data}) => {
         let html = undefined;

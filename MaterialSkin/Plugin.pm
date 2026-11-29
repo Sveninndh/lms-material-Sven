@@ -65,7 +65,6 @@ use constant NUM_HOME_ITEMS => 10;
 use constant PLAYLIST_IMAGE_TRACKS => 20;
 use constant MAX_PLAYER_AGE => 14 * 24 * 60 * 60;
 
-my $LASTFM_API_KEY = '5a854b839b10f8d46e630e8287c2299b';
 my $MAX_CACHE_AGE = 90*24*60*60; # 90 days
 my $MAX_ADV_SEARCH_RESULTS = 1000;
 my $CACHE_MAX_AGE = 60 * 60 * 24 * 31; # 1 month
@@ -1842,14 +1841,17 @@ sub _cliCommand {
                     $request->setStatusDone();
                     return;
                 }
-                # ...to old? Call LastFM...
+                # ...to old? Call LMS API...
             }
 
             my $ua = Slim::Utils::Misc::userAgentString();
             $ua =~ s{iTunes/4.7.1}{Mozilla/5.0};
-            my %headers = ( 'User-Agent' => $ua );
+            my %headers = Slim::Utils::Misc->can('apiHeaders')
+                ? Slim::Utils::Misc::apiHeaders()
+                : ( 'X-LMS-Plugin-ID' => __PACKAGE__ );
+
             $artist = URI::Escape::uri_escape_utf8($artist);
-            my $url = "http://ws.audioscrobbler.com/2.0/?api_key=${LASTFM_API_KEY}&method=artist.getSimilar&autocorrect=1&format=json&limit=25&&artist=${artist}";
+            my $url = "https://api.lms-community.org/music/artist/${artist}/relatedArtists";
 
             Slim::Networking::SimpleAsyncHTTP->new(
                 sub {
@@ -1881,6 +1883,8 @@ sub _cliCommand {
             return;
         }
     }
+=end comment
+=cut
 
     if ($cmd eq 'apps') {
         my $combined = $prefs->get('combineAppsAndRadio');
@@ -2331,7 +2335,7 @@ sub _addExtraHomeItem {
 
 sub _isRadio {
     my $url = shift;
-    if (defined $url) {
+    if (defined $url && $url !~ /\.(xml|opml|rss)$/) {
         my @parts = split(/:/, $url);
         my $protocol = shift(@parts);
         if (exists($RADIO_PROTOCOLS{$protocol})) {
@@ -2501,32 +2505,31 @@ sub _handleSimilarArtists {
     my @artists = ();
     my $cnt = 0;
     my $now = time();
-    if ($decoded->{'similarartists'}) {
-        if ($decoded->{'time'}) {
-            if ($ignoreAge==1 || ($now - $decoded->{'time'})<$MAX_CACHE_AGE) {
-                foreach my $artist (@{$decoded->{'similarartists'}}) {
-                    push(@artists, $artist);
-                    $request->addResultLoop("similar_loop", $cnt, "artist", $artist);
-                    $cnt+=1;
+    if ($decoded->{'similarArtists'}) {
+        foreach my $artist (@{$decoded->{'similarArtists'}}) {
+            if ($artist->{'artist'}) {
+                if ($save==1) {
+                    push(@artists, $artist->{'artist'});
                 }
-                return 1; # Even if empty don't make HTTP call
+                $request->addResultLoop("similar_loop", $cnt, "artist", $artist->{'artist'});
+                $cnt+=1;
             }
-        } elsif ($decoded->{'similarartists'}->{'artist'}) {
-            foreach my $artist (@{$decoded->{'similarartists'}->{'artist'}}) {
-                if ($artist->{'name'}) {
-                    if ($save ==1) {
-                        push(@artists, $artist->{'name'});
-                    }
-                    $request->addResultLoop("similar_loop", $cnt, "artist", $artist->{'name'});
-                    $cnt+=1;
-                }
+        }
+    } elsif ($decoded->{'similarartists'} && $decoded->{'time'}) {
+        if ($ignoreAge==1 || ($now - $decoded->{'time'})<$MAX_CACHE_AGE) {
+            foreach my $artist (@{$decoded->{'similarartists'}}) {
+                push(@artists, $artist);
+                $request->addResultLoop("similar_loop", $cnt, "artist", $artist);
+                $cnt+=1;
             }
+            return 1; # Even if empty don't make HTTP call
         }
     }
 
     if ($save==1) {
         my $filePath = $cacheDir . "/" . ${key} . ".json";
-        mkdir $cacheDir if ! -d $cacheDir;
+        main::DEBUGLOG && $log->debug("Saving to ${filePath}");
+        make_path($cacheDir) if ! -d $cacheDir;
         if (open(my $fh, '>', $filePath)) {
             my $data = {'time' => $now, 'similarartists' => \@artists};
             print $fh encode_json($data);

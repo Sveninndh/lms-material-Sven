@@ -1214,7 +1214,7 @@ div.v-subheader {
  height:var(--small-icon-size) !important;
 }
 
-.np-grid-item .emblem img, .np-emblem img, .lms-image-grid .emblem img {
+.np-grid-item .emblem img, .np-emblem img, .lms-image-grid .emblem img, .grid-scroll .emblem img {
  width:calc(var(--small-icon-size) + 4px)!important;
  height:calc(var(--small-icon-size) + 4px)!important;
 }
@@ -2750,7 +2750,7 @@ div.v-rating i.primary--text, div.v-rating i.accent--text {
 }
 
 @media screen and (min-width:600px) and (min-height:600px) {
- .v-dialog:not(.v-dialog--fullscreen)  {
+ .msk-is-non-touch .v-dialog:not(.v-dialog--fullscreen)  {
   position:absolute;
   top:var(--dialog-top);
   left:var(--dialog-left);
@@ -2949,6 +2949,10 @@ div.v-rating i.primary--text, div.v-rating i.accent--text {
 /*@media (hover: hover) and (pointer: fine) {*/
  .msk-is-non-touch .link-item:hover, .msk-is-non-touch .np-bar .link-item:hover {
   color:var(--active-color)!important;
+ }
+ /* A link inside a clickable block (e.g. artists in the album header): only highlight the link */
+ .msk-is-non-touch .link-item:has(.link-item:hover) {
+  color:inherit!important;
  }
  .msk-is-non-touch .link-item-ct:hover, .msk-is-non-touch .np-bar .link-item-ct:hover {
   opacity:var(--sub-opacity)!important;
@@ -3202,6 +3206,15 @@ div.v-subheader {
  color:var(--text-color) !important;
 }
 
+/* Work in front of a track title: coloured like the work group headers */
+.work-link {
+ color:var(--active-color) !important;
+}
+
+.msk-is-non-touch .link-item.work-link:hover {
+ color:var(--text-color) !important;
+}
+
 .browse-header .v-list__tile__sub-title, .browse-header .browse-time, .browse-header .np-list-time,
 .msk-is-touch .browse-header .menu-btn,
 .msk-is-touch .grid-header .menu-btn {
@@ -3419,6 +3432,15 @@ div.v-subheader {
  justify-content:center;
  align-items:center;
  z-index:10000;
+}
+
+.screensaver-page, .screensaver-page-overlay {
+ position:absolute;
+ top:0;
+ left:0;
+ width:100%;
+ height:100%;
+ border:0;
 }
 
 .screensaver-time {
@@ -4084,6 +4106,7 @@ div.v-subheader {
 .np-html-sect td {
  vertical-align:top;
  padding-bottom:8px;
+ white-space:pre-wrap;
 }
 
 .np-grid-sect {

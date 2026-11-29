@@ -7,10 +7,12 @@
 'use strict';
 
 const MORE_COMMANDS = new Set(["item_add", "item_insert", "itemplay"/*, "item_fav"*/]);
-const MIXER_APPS = new Set(["musicip", "blissmixer", "musicsimilarity"]);
+const MIXER_APPS = new Set(["musicip", "blissmixer", "musicsimilarity", "audiomusemixer"]);
 const STREAM_SCHEMAS = new Set(["http", "https", "wavin"]);
 const HIDE_APPS_FOR_PARTY = new Set(["apps.accuradio", "apps.ardaudiothek", "apps.bbcsounds", "apps.cplus", "apps.globalplayeruk", "apps.iheartradio", "apps.lastmix", "apps.mixcloud", "apps.planetradio", "apps.podcasts", "apps.radiofrance", "apps.radionet", "apps.radionowplaying", "apps.radioparadise", "apps.squeezecloud", "apps.timesradio", "apps.ukradioplayer", "apps.virginradio", "apps.wefunk", "apps.phishin", "apps.walkwithme"]);
 const RELEASE_TYPES = ["ALBUM", "EP", "BOXSET", "BESTOF", "COMPILATION", "SINGLE", "APPEARANCE"];
+// Add a fake 'all tracks' entry in track list response, allowing a single command to add all tracks - rather than adding 1 by 1
+const ALLOW_FAKE_ALL_TRACKS_ITEM = new Set(['youtube', 'youtubemusic', 'qobuz']); // Allow using 'fake' add all item
 
 function itemText(i) {
     return i.title ? i.title : i.name ? i.name : i.caption ? i.caption : i.credits ? i.credits : undefined;
@@ -280,6 +282,11 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                         i.header = true;
                         resp.numHeaders++;
                         i.actions = undefined;
+                    } else if (i.type=="header-strip") {
+                        i.header = true;
+                        i.stripHeader = true;
+                        resp.numHeaders++;
+                        resp.haveStrips = true;
                     }
                 }
 
@@ -362,9 +369,10 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                     }
                     if (i.isFavFolder) {
                         i.menu.push(RENAME_ACTION);
-                    } else if (i.presetParams) {
+                    } else if (i.presetParams || "feed"==i.type || "link"==i.type) {
                         i.menu.push(EDIT_ACTION);
                     }
+                    console.log(i.title, JSON.stringify());
                     i.menu.push(i.isFavFolder ? DELETE_FAV_FOLDER_ACTION : REMOVE_FROM_FAV_ACTION);
                     if (undefined!=parent && parent.id!=TOP_FAVORITES_ID) {
                         i.menu.push(MOVE_FAV_TO_PARENT_ACTION);
@@ -428,7 +436,7 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                             i.svg="dice-multiple";
                             i.image=undefined;
                         } else if (i['icon-id']=="html/images/favorites.png") {
-                            i.icon="favorite";
+                            i.icon="feed"==i.type ? "rss_feed" : "favorite";
                             i.image=undefined;
                         } else {
                             mapIcon(i);
@@ -442,10 +450,14 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                             i.menu.push(options.pinned.has(i.presetParams.favorites_url) ? UNPIN_ACTION : PIN_ACTION);
                         }
                     } else if (i['icon-id']=="html/images/favorites.png") {
-                        i.icon="favorite";
+                        i.icon="feed"==i.type ? "rss_feed" : "favorite";
                         i.image=undefined;
                     } else {
                         mapIcon(i);
+                        if ("radio"==i.svg && "feed"==i.type) {
+                            i.svg = undefined;
+                            i.icon = "rss_feed";
+                        }
                     }
                 } else if (i.presetParams && allowPinning) {
                     addedDivider = addDivider(i, addedDivider);
@@ -631,6 +643,10 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                         numTracks++;
                         isOnlineTrack = true;
                     }
+                } else if ("artist-link"==i.type) {
+                    // A plugin row that opens an artist page but has nothing to play. Not "artist", as Material
+                    // offers Play on an "artist" row whose go action carries an artist or id parameter.
+                    i.stdItem = STD_ITEM_ONLINE_ARTIST;
                 } else if (parent && parent.stdItem==STD_ITEM_ONLINE_ARTIST) {
                     i.stdItem = STD_ITEM_ONLINE_ARTIST_CATEGORY;
                 }
@@ -882,6 +898,58 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                     }
                 }
             }
+            // Fold only when this response holds the whole list: a later batch would start at the wrong offset
+            // and could carry a strip's tiles without its header. Past one batch the items stay as plain rows.
+            // Uses LMS's own count: data.result.count is reduced for skipped items, and -1 means unknown.
+            if (resp.haveStrips && 0==startIndex && origCount>=0 && origCount<=data.result.item_loop.length) {
+                let items = [];
+                let rowOf = []; // original position -> row after folding (a tile maps to its strip's row)
+                let stripHeader = undefined;
+                let strip = undefined;
+                let haveStrip = false;
+                // Show as many tiles in a strip as search does for the screen width; the header's More opens the rest.
+                let browseView = document.getElementById("browse-view");
+                let maxTiles = undefined==browseView ? 10 : numScrollItems({$store:store}, browseView);
+                for (let i=0, loop=resp.items, len=loop.length; i<len; ++i) {
+                    let itm = loop[i];
+                    if (itm.header) {
+                        stripHeader = itm.stripHeader ? i : undefined;
+                        strip = undefined;
+                        items.push(itm);
+                    } else if (undefined!=stripHeader) {
+                        if (undefined==strip) { // added with its first tile, so an empty strip never becomes a row
+                            strip = {id:"strip."+stripHeader, strip:true, items:[]};
+                            items.push(strip);
+                            haveStrip = true;
+                        }
+                        if (strip.items.length<maxTiles) {
+                            strip.items.push(itm);
+                        }
+                    } else {
+                        items.push(itm);
+                    }
+                    rowOf.push(items.length-1);
+                }
+                let folded = resp.items.length - items.length;
+                resp.items = items;
+                // Flag the page on its first row, so checks for strips need not scan every row.
+                if (haveStrip) {
+                    items[0].pageHasStrips = true;
+                }
+                // listSize counts every item LMS sent, but a strip's tiles are now one row. Without this the
+                // list looks unfinished, so scrolling fetches (and appends) items it already has.
+                resp.listSize -= folded;
+                // The item count shown in the subtitle is taken from the rows, so add the folded tiles back.
+                resp.foldedItems = folded;
+                // Jumplist positions were recorded against the unfolded items.
+                for (let j=0, loop=resp.jumplist, len=loop.length; j<len; ++j) {
+                    let pos = loop[j].index - startIndex;
+                    if (pos>=0 && pos<rowOf.length) {
+                        loop[j].index = startIndex + rowOf[pos];
+                    }
+                }
+                resp.canUseGrid = false; // the page is a list; the strips are its tiles
+            }
             if (1==resp.items.length && 'text'==resp.items[0].type && 'itemNoAction'==resp.items[0].style && msgIsEmpty(resp.items[0].title)) {
                 resp.items=[];
                 resp.listSize=0;
@@ -986,7 +1054,9 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                         resp.items.unshift({
                                         title: text.startsWith("<") ? text : ("<div>"+text+"</div>"),
                                         type: "html",
-                                        id: parent.id+".textarea"
+                                        id: parent.id+".textarea",
+                                        // Keep the strips flag on the first row
+                                        pageHasStrips: resp.items.length>0 ? resp.items[0].pageHasStrips : undefined
                                        });
                         resp.canUseGrid = false;
                     }
@@ -1073,7 +1143,8 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                     }
                     // TODO: If using paging/infinite-scroll and pervious chunk had headers then itemCount wil be wrong!
                     //       Likewise if this was all tracks/albums/artists this will also be broken.
-                    let itemCount = startIndex + (resp.items.length-((categories.size>1 ? categories.size : 0) + resp.numHeaders));
+                    let itemCount = startIndex + (resp.items.length-((categories.size>1 ? categories.size : 0) + resp.numHeaders)) +
+                                    (undefined==resp.foldedItems ? 0 : resp.foldedItems);
                     if (0==itemCount) {
                         resp.subtitle=i18n("Empty");
                     } else if (isAppsTop) {
@@ -1147,8 +1218,11 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                     resp.jumplist.push({key: key, index: startIndex+resp.items.length});
                     textKeys.add(key);
                 }
-                let image = undefined!=i.portraitid && "/contributor/" + i.portraitid + "/image" + LMS_LIST_IMAGE_SIZE;
-                image = image || (LMS_P_MAI && lmsOptions.showArtistImages) && "/imageproxy/mai/artist/" + originalId(i.id) + "/image" + LMS_LIST_IMAGE_SIZE;
+                let image = undefined;
+                if (LMS_VERSION<90100 || !lmsOptions.noContributorPictures) {
+                    image = undefined!=i.portraitid && "/contributor/" + i.portraitid + "/image" + LMS_LIST_IMAGE_SIZE;
+                    image = image || (LMS_P_MAI && lmsOptions.showArtistImages) && "/imageproxy/mai/artist/" + originalId(i.id) + "/image" + LMS_LIST_IMAGE_SIZE;
+                }
                 var artist = {
                             id: "artist_id:"+i.id,
                             title: replaceHtmlBrackets(i.artist),
@@ -1783,9 +1857,11 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                     yearSet.add(year);
                     years.push(year);
                 }
+                let titleLinks = trackTitleLinks(i, title, "browse");
                 resp.items.push({
                               id: "track_id:"+i.id,
                               title: addSubtitle(title, i),
+                              titleLinks: undefined==titleLinks ? undefined : addSubtitle(titleLinks, i),
                               baseTitle: baseTitle,
                               plainTitle: isSearchResult ? i.title : undefined,
                               subtitle: subtitle,
@@ -1981,6 +2057,7 @@ function parseBrowseResp(data, parent, options, cacheKey) {
                         resp.items[idx].gfilter = undefined;
                         resp.items[idx].disc = undefined;
                         resp.items[idx].title = resp.items[idx].baseTitle;
+                        resp.items[idx].titleLinks = undefined; // Work is in the group header
                     }
                     for (let k of groupings.keys()) {
                         let grouping = groupings.get(k);

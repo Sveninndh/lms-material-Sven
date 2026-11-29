@@ -9,7 +9,7 @@
 const PLAYER_STATUS_TAGS = "tags:cdegilopqrstuy" + (LMS_VERSION>=90000 ? "bhz124" : "") + "AABEGIKNPSTV";
 const STATUS_UPDATE_MAX_TIME = 4000;
 const SCAN_UPDATE_INTERVAL = 2000;
-const LOSSLESS_FORMATS = new Set(["flc", "wav", "FLC", "WAV"]);
+const LOSSLESS_FORMATS = new Set(["flc", "ogf", "wav", "pcm", "dsf", "dff", "flc radio"]);
 
 function logString(val) {
     return undefined==val ? "" : val;
@@ -634,7 +634,8 @@ var lmsServer = Vue.component('lms-server', {
                             samplesize:data.samplesize
                     };
                     // If trancoded is lossless, and original is not lossless, then show original else show transcoded.
-                    let display = LOSSLESS_FORMATS.has(player.current.transTech.type) && !LOSSLESS_FORMATS.has(player.current.origTech.type)
+                    let display = undefined==player.current.transTech.type || undefined==player.current.origTech.type ||
+                                  (LOSSLESS_FORMATS.has(player.current.transTech.type.toLowerCase()) && !LOSSLESS_FORMATS.has(player.current.origTech.type.toLowerCase()))
                         ? player.current.origTech : player.current.transTech;
 
                     player.current.bitrate = display.bitrate;
@@ -767,7 +768,7 @@ var lmsServer = Vue.component('lms-server', {
                             parseTitleFormat(data.result.titleFormat, data.result.titleFormatWeb);
                         }
                     });
-                } else if (data[2]=="noGenreFilter" || data[2]=="noRoleFilter" || data[2]=="groupdiscs") {
+                } else if (data[2]=="noGenreFilter" || data[2]=="noRoleFilter" || data[2]=="groupdiscs" || data[2]=="noContributorPictures") {
                     lmsOptions[data[2]] = 1==parseInt(data[3]);
                 } else if (data[2]=="variousArtistsString") {
                     lmsOptions[data[2]] = data[3];
@@ -835,7 +836,11 @@ var lmsServer = Vue.component('lms-server', {
                 if (data[2]=='info' || data[2]=='error') {
                     // 3 = message, 4 = title (not used), 5 = client id, 6 = timeout (seconds)
                     if (data.length<6 || undefined==data[5] || data[5].length<1 || data[5]==this.$store.state.player.id) {
-                        bus.$emit(data[2]=='info' ? 'showMessage' : 'showError', data[3], data.length>6 ? parseInt(data[6]) : 0);
+                        if (data[2]=='info') {
+                            bus.$emit('showMessage', data[3], data.length>6 ? parseInt(data[6]) : 0);
+                        } else {
+                            bus.$emit('showError', undefined, data[3], data.length>6 ? parseInt(data[6]) : 0);
+                        }
                     }
                 } else if (data[2]=='internal') {
                     if (data[3]=='vlib') {
@@ -1289,6 +1294,8 @@ var lmsServer = Vue.component('lms-server', {
             bindKey('incvolfirefox', undefined, true);
             bindKey('left', 'alt', true);
             bindKey('right', 'alt', true);
+            bindKey('left', 'shift', true);
+            bindKey('right', 'shift', true);
             bus.$on('keyboard', function(key, modifier) {
                 if (!this.$store.state.player || this.$store.state.visibleMenus.size>0 || (this.$store.state.openDialogs.length>0 && this.$store.state.openDialogs[0]!='info-dialog'))  {
                     return;
@@ -1315,6 +1322,12 @@ var lmsServer = Vue.component('lms-server', {
                         command=['button', 'jump_rew'];
                     } else if (key=='right' && !queryParams.party) {
                         command=['playlist', 'index', '+1'];
+                    }
+                } else if ('shift'==modifier && !queryParams.party) {
+                    if (key=='left') {
+                        command=['time', '-'+this.$store.state.skipBSeconds];
+                    } else if (key=='right') {
+                        command=['time', '+'+this.$store.state.skipFSeconds];
                     }
                 }
 

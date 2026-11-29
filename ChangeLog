@@ -1,3 +1,67 @@
+6.5.1
+-----
+1. Fix missing system custom actions.
+2. Play pinned radios through favourites so their icon shows up - thanks to
+   arakeis.
+3. Ask which disc or work to use for multi-disc plugin albums - thanks to Ari.
+
+6.5.0
+-----
+ 1. Show/set an alarm's own volume - thanks to michalstrelec.
+ 2. When adding a favourite, set type to 'feed' if path ends with .xml, .opml,
+    or .rss
+ 3. Don't add podcast feeds to 'Radios' scrolled list.
+ 4. Use 'rss_feed' icon for 'feed' types in favourites.
+ 5. Send icon in favourites add command if defined in dialog.
+ 6. Fix font size of coloured log lines.
+ 7. Add a 'Next' option to 'Add URL to queue' - thank to Peter Oliver.
+ 8. Only show the controlled player in the information dialog when single is
+    set - thanks to networxnet.
+ 9. Fix folder selection buttons after saving settings - thanks to chrober.
+10. Add a 'Web page' screensaver type, which shows a configurable URL
+    (optionally reloaded at an interval) in place of the clock - thanks to
+    Jeremy Daalder.
+11. Make multi-artist values in toolbar clickable - thanks to Ari.
+12. MAke work in from of track title clickable - thanks tro Ari.
+13. Try to use Material's album view for more SlimBrowse items - thanks to Ari.
+14. Add monochrome LyrionJS icon.
+15. Don't allow plugins to specify custom pinned actions - these are for users
+    only.
+
+6.4.14
+------
+1. Add support for AudioMuseAI plugin with 'Start artist mix' button.
+2. Only send album name in MAI requests if defined.
+3. Check that 'type' of tech info is defined before converting case.
+
+6.4.13
+------
+1. Add 'pcm' to lossless formats - thanks to Sam Y.
+2. Remove transcoded indicator when copy now-playing details to clipboard.
+3. Fix Firefox media keys - thanks to czodroid
+
+6.4.12
+------
+1. Fix MediaSession issues on Windows wake up - thanks to Gorancho Sirkarovski.
+2. Fix some broken lists (e.g. 'Radios' on home screen).
+
+6.4.11
+------
+ 1. Render string/text new line as html break line - thanks to Gorancho
+    Sirkarovski.
+ 2. Respect LMS 9.1's artist picture setting.
+ 3. Fix image sizes in SlimBrowse items.
+ 4. Add keyboard shortcuts to skip forward/backward by configured amount -
+    thanks to Gorancho Sirkarovski.
+ 5. Let a plugin show a row of tiles on a list page - thanks to Simon Arnold.
+ 6. Add twitch emblem - thanks to bunghOI10
+ 7. Fix settings categories background when opened standalone - thanks to S
+    Brownrigg.
+ 8. For tech info, update lossless formats list and compare case insensitively
+    - thanks to Sam Y.
+ 9. Don't reposition dialogs if iframe open.
+10. Only allow dialog re-positioning for non-mobile devices.
+
 6.4.10
 ------
 1. Fix inconsistent sizing in player icon dialog.
@@ -6,7 +70,7 @@
    Campbell.
 4. Add outline/disabled jiveStyle icon mappings - thanks to Alasdair Campbell.
 5. Show 'type' field of technical info as is, unless 'type' is same as
-6. Don't fire 'Rescan album' twice if it needed to be scolled into view.
+6. Don't fire 'Rescan album' twice if it needed to be scrolled into view.
 7. If SlimBrowse item has an 'extid' field, then map to emblem.
 
 6.4.9
@@ -38,7 +102,7 @@
  1. Fix add/play buttons missing in toolbar for YouTube Music plugin.
  2. Don't allow grid for YouTube Music track lists.
  3. Fix 'allplayers' custom actions appearing in app menus.
- 4. Fix track sources protocols list handling - thanks to bungh0110
+ 4. Fix track sources protocols list handling - thanks to bunghOI10
  5. Use iOS style back icons for Apple platforms.
  6. Fetch custom actions for toolbar menu when clicking on search results.
  7. Allow plugins to register custom actions.

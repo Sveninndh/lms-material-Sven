@@ -8,10 +8,7 @@
 
 var B_ALBUM_SORTS=[ ];
 var B_TRACK_SORTS=[ ];
-// Control which apps can have add/play/append entries in toolbar
-const ALLOW_ADD_ALL = new Set(['trackinfo', 'youtube', 'youtubemusic', 'spotty', 'spoton', 'qobuz', 'tidal', 'wimp' /*is Tidal*/, 'deezer', 'tracks', 'musicip', 'musicsimilarity', 'blissmixer', 'bandcamp']); // Allow add-all/play-all from 'trackinfo', as Spotty's 'Top Titles' access via 'More' needs this
-// Add a fake 'all tracks' entry in track list response, allowing a single command to add all tracks - rather than adding 1 by 1
-const ALLOW_FAKE_ALL_TRACKS_ITEM = new Set(['youtube', 'youtubemusic', 'qobuz']); // Allow using 'fake' add all item
+
 const MIN_WIDTH_FOR_DETAILED_SUB = 350;
 const MIN_WIDTH_FOR_HBTNS = 500;
 const MIN_WIDTH_INDENT_LEFT = 550;
@@ -305,7 +302,7 @@ var lmsBrowse = Vue.component("lms-browse", {
       <v-list-tile-title v-html="item.title" @touchend="textSelectEnd" @mouseup="textSelectEnd" @contextmenu="event.preventDefault()"></v-list-tile-title>
      </v-list-tile-content>
      <v-list-tile-content v-else>
-      <v-list-tile-title v-html="item.title" v-bind:class="{'browse-no-sub':!item.subtitle}"></v-list-tile-title>
+      <v-list-tile-title v-html="item.titleLinks ? item.titleLinks : item.title" v-bind:class="{'browse-no-sub':!item.subtitle}"></v-list-tile-title>
       <v-list-tile-sub-title v-if="wide>WIDE_NONE && item.subtitleContext" v-html="item.subtitleContext"></v-list-tile-sub-title>
       <v-list-tile-sub-title v-else v-html="item.subtitleLinks ? item.subtitleLinks : item.subtitle"></v-list-tile-sub-title>
      </v-list-tile-content>
@@ -342,7 +339,7 @@ var lmsBrowse = Vue.component("lms-browse", {
       <v-list-tile-title v-html="item.title" @touchend="textSelectEnd" @mouseup="textSelectEnd" @contextmenu="event.preventDefault()"></v-list-tile-title>
      </v-list-tile-content>
     </v-list-tile>
-    <v-list-tile v-else-if="undefined!=item.searchcat && undefined!=item.items" class="grid-scroll list-grid icon-only" v-bind:class="{'grid-scroll-s':undefined==item.items[0].subtitle}" :id="'gridscroll-'+index">
+    <v-list-tile v-else-if="(undefined!=item.searchcat || item.strip) && undefined!=item.items" class="grid-scroll list-grid icon-only" v-bind:class="{'grid-scroll-s':undefined==item.items[0].subtitle}" :id="'gridscroll-'+index">
 
      <div align="center" style="vertical-align: top" v-for="(citem, col) in item.items" @contextmenu.prevent="contextMenu(citem, undefined, $event)"  :id="'gridscroll-'+index+'.'+col">
       <div v-if="undefined==citem" class="image-grid-item defcursor"></div>
@@ -436,7 +433,7 @@ var lmsBrowse = Vue.component("lms-browse", {
      <img v-else-if="!item.selected && undefined!=item.playlist_track_id && item.playlist_track_id==currentTrack" class="browse-current-indicator-playlist" :src="'pq-current' | indIcon"></img>
 
      <v-list-tile-content>
-      <v-list-tile-title v-html="item.title" v-if="undefined!=item.stdItem && (item.stdItem==STD_ITEM_TRACK || item.stdItem==STD_ITEM_ALBUM_TRACK || item.stdItem==STD_ITEM_PLAYLIST_TRACK || item.stdItem==STD_ITEM_REMOTE_PLAYLIST_TRACK)" v-bind:class="{'browse-no-sub':!item.subtitle}"></v-list-tile-title>
+      <v-list-tile-title v-html="item.titleLinks ? item.titleLinks : item.title" v-if="undefined!=item.stdItem && (item.stdItem==STD_ITEM_TRACK || item.stdItem==STD_ITEM_ALBUM_TRACK || item.stdItem==STD_ITEM_PLAYLIST_TRACK || item.stdItem==STD_ITEM_REMOTE_PLAYLIST_TRACK)" v-bind:class="{'browse-no-sub':!item.subtitle}"></v-list-tile-title>
       <v-list-tile-title v-else>{{item.title}}<b class="vlib-name" v-if="isTop && item.libname" v-bind:class="{'browse-no-sub':!item.subtitle}">{{SEPARATOR+item.libname}}</b></v-list-tile-title>
       <v-list-tile-sub-title v-if="wide>WIDE_NONE && item.subtitleContext" v-html="item.subtitleContext"></v-list-tile-sub-title>
       <v-list-tile-sub-title v-else v-html="item.subtitleLinks ? item.subtitleLinks : item.subtitle"></v-list-tile-sub-title>
@@ -674,7 +671,8 @@ var lmsBrowse = Vue.component("lms-browse", {
             return this.$store.state.homeButton==1 || (this.$store.state.homeButton==2 && this.$store.state.autoShowHomeButton)
         },
         useRecyclerForLists() {
-            return !this.isTop && this.items.length>LMS_MAX_NON_SCROLLER_ITEMS && undefined==this.items[0].searchcat
+            return !this.isTop && this.items.length>LMS_MAX_NON_SCROLLER_ITEMS && undefined==this.items[0].searchcat &&
+                   !this.items[0].pageHasStrips
         },
         currentImage() {
             if (this.current) {
@@ -788,7 +786,13 @@ var lmsBrowse = Vue.component("lms-browse", {
             if (stdItem==STD_ITEM_ALBUM || (stdItem==STD_ITEM_ONLINE_ALBUM && this.current.sbMeta) ||
                 stdItem==STD_ITEM_ALL_TRACKS || stdItem==STD_ITEM_COMPOSITION_TRACKS || stdItem==STD_ITEM_MIX ||
                 stdItem==STD_ITEM_CLASSICAL_WORKS) {
-                let albumArtst = this.current.subIsYear ? undefined : this.current.subtitle;
+                // Artist links, except for a single artist album opened from an artist's page: that artist is where
+                // we came from, so (as before) clicking the header, artist included, opens the history to go back.
+                let prev = this.history.length>0 ? this.history[this.history.length-1].current : undefined;
+                let fromArtist = undefined!=prev && (STD_ITEM_ARTIST==prev.stdItem || STD_ITEM_WORK_COMPOSER==prev.stdItem);
+                let useLinks = undefined!=this.current.subtitleLinks &&
+                               !(fromArtist && (undefined==this.current.artist_ids || this.current.artist_ids.length<2));
+                let albumArtst = this.current.subIsYear ? undefined : useLinks ? this.current.subtitleLinks : this.current.subtitle;
                 if (lmsOptions.noArtistFilter && this.current.compilation && this.items.length>0 && undefined!=this.items[0].compilationAlbumArtist) {
                     albumArtst = this.items[0].compilationAlbumArtist;
                 }
@@ -797,7 +801,7 @@ var lmsBrowse = Vue.component("lms-browse", {
                 }
                 for (let loop=this.history, i=loop.length-1; i>=0 && undefined!=loop[i].current; --i) {
                     if (STD_ITEM_ALBUM==loop[i].current.stdItem && undefined!=loop[i].current.subtitle) {
-                        return loop[i].current.subtitle;
+                        return loop[i].current.subtitleLinks ? loop[i].current.subtitleLinks : loop[i].current.subtitle;
                     } else if (STD_ITEM_ARTIST==loop[i].current.stdItem || STD_ITEM_WORK_COMPOSER==loop[i].current.stdItem) {
                         return loop[i].current.title;
                     }
@@ -1143,6 +1147,12 @@ var lmsBrowse = Vue.component("lms-browse", {
             });
         },
         getHomeExtra() {
+            // The dedicated /material/np-only display uses the full Material app,
+            // but does not show Browse. Avoid fetching and rendering its home lists.
+            // Do not modify detailedHomeItems: the normal UI retains user settings.
+            if (queryParams.single && queryParams.css === "msk--np-only") {
+                return;
+            }
             this.topExtraCfg.items=JSON.parse(JSON.stringify(this.$store.state.detailedHomeItems));
             if (this.$store.state.detailedHomeItems.length>0) {
                 let cmd = ["material-skin", "home-extra"];
@@ -1293,8 +1303,11 @@ var lmsBrowse = Vue.component("lms-browse", {
             if (act==ALBUM_SORTS_ACTION || act==TRACK_SORTS_ACTION || act==USE_GRID_ACTION || act==USE_ALT_GRID_ACTION || act==USE_LIST_ACTION) {
                 browseHeaderAction(this, act, event, true);
             } else {
-                // If this is from 'Radios' scrolled list, try to convert from URL to favourite ID
-                if (undefined!=item && item.ihe && item.id.startsWith("radio.")) {
+                // If this is from 'Radios' scrolled list, or a radio pinned to home screen, try to convert
+                // from URL to favourite ID. Playing via favourites lets LMS know the station's icon.
+                if (undefined!=item && ((item.ihe && item.id.startsWith("radio.")) ||
+                                        (item.isPinned && undefined!=item.url && "extra"!=item.type &&
+                                         (PLAY_ACTION==act || INSERT_ACTION==act || ADD_ACTION==act)))) {
                     lmsCommand("", ["favorites", "exists", item.url]).then(({data}) => {
                         if (data && data.result && 1==parseInt(data.result.exists)) {
                             let copy = JSON.parse(JSON.stringify(item));
@@ -1420,7 +1433,7 @@ var lmsBrowse = Vue.component("lms-browse", {
             } else if (act.custom) {
                 let browseCmd = performCustomAction(act, this.$store.state.player, item);
                 if (undefined!=browseCmd) {
-                    this.fetchItems(browseCmd, {cancache:false, id:"currentaction:"+index, title:act.title+SEPARATOR+item.title});
+                    this.fetchItems(browseCmd, customActionPage(act, {cancache:false, id:"currentaction:"+index, title:act.title+SEPARATOR+item.title}, item.image ? item.image : this.currentImage));
                 }
             } else if (undefined!=act.do) {
                 let title = item.origTitle ? item.origTitle : item.title;
@@ -1451,7 +1464,7 @@ var lmsBrowse = Vue.component("lms-browse", {
         itemCustomAction(act, item, index) {
             let browseCmd = performCustomAction(act, this.$store.state.player, item);
             if (undefined!=browseCmd) {
-                this.fetchItems(browseCmd, {cancache:false, id:"itemCustomAction:"+item.id+"-"+index, title:act.title+SEPARATOR+item.title});
+                this.fetchItems(browseCmd, customActionPage(act, {cancache:false, id:"itemCustomAction:"+item.id+"-"+index, title:act.title+SEPARATOR+item.title}, item.image));
             }
         },
         linkAction(item) {

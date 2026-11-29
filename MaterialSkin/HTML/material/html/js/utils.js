@@ -340,6 +340,9 @@ function toggleBrowseImageSize(path, toGrid) {
         if (path.endsWith(from+".png")) {
             return path.replace(from+".png", to+".png");
         }
+        if (path.endsWith(from+".jpg")) {
+            return path.replace(from+".jpg", to+".jpg");
+        }
         if (path.endsWith(from)) {
             return path.replace(from, to);
         }
@@ -703,7 +706,7 @@ function cacheKey(command, params, start, batchSize) {
            (command ? command.join("-") : "") + ":" + (params ? params.join("-") : "") + 
            (command && (command[0]=="artists" || command[0]=="albums") ? (lmsOptions.noGenreFilter ? ":1" : ":0") : "") +
            (command && command[0]=="albums" ? ((!IS_MOBILE || lmsOptions.touchLinks) ? ":1" : ":0") + (lmsOptions.noRoleFilter ? ":1" : ":0") + (lmsOptions.useGrouping ? ":1" : ":0") : "") +
-           (command && command[0]=="artists" ? (LMS_P_MAI && lmsOptions.showArtistImages ? ":1" : ":0") : "") +
+           (command && command[0]=="artists" ? (LMS_P_MAI && lmsOptions.showArtistImages ? ":1" : ":0") + (lmsOptions.noContributorPictures ? ":1" : ":0") : "") +
            ":"+start+":"+batchSize;
 }
 
@@ -936,13 +939,27 @@ function handleShortcut(e) {
 
 function handleRepeatingShortcut(e) {
     if (store.state.keyboardControl) {
-        e.preventDefault();
         let s = decodeShortcutEvent(e);
+        // Shift+arrows are used to alter text selection, so let the browser handle these
+        if ('shift'==s.modifier && (isTextEntryFocused() || hasTextSelection())) {
+            return;
+        }
+        e.preventDefault();
         if (s.key!=lastShortcut.key || s.modifier!=lastShortcut.modifier || undefined==lastShortcut.time || s.time-lastShortcut.time>=300) {
             bus.$emit('keyboard', s.key, s.modifier);
             lastShortcut=s;
         }
     }
+}
+
+function isTextEntryFocused() {
+    let elem = document.activeElement;
+    return undefined!=elem && null!=elem && ("INPUT"==elem.tagName || "TEXTAREA"==elem.tagName || elem.isContentEditable);
+}
+
+function hasTextSelection() {
+    let sel = window.getSelection ? window.getSelection() : undefined;
+    return undefined!=sel && null!=sel && !sel.isCollapsed && sel.toString().length>0;
 }
 
 function bindKey(key, modifier, canRepeat) {
@@ -953,7 +970,7 @@ function unbindKey(key, modifier) {
     Mousetrap.unbind((undefined==modifier ? "" : (modifier+"+")) + key.toLowerCase());
 }
 
-function shortcutStr(key, shift, alt) {
+function shortcutStr(key, shift, alt, shiftOnly) {
     if (key.length>1) {
         if (key=="left") {
             key = "◁";
@@ -975,6 +992,9 @@ function shortcutStr(key, shift, alt) {
     }
     if (alt) {
         return IS_APPLE ? ("⌥+"+key) : i18n("Alt+%1", key);
+    }
+    if (shiftOnly) {
+        return IS_APPLE ? ("⇧+"+key) : i18n("Shift+%1", key);
     }
     if (shift) {
         return IS_APPLE ? i18n("⌘+Shift+%1", key) : i18n("Ctrl+Shift+%1", key);

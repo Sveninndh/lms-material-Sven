@@ -45,7 +45,7 @@ function initCustomActions() {
 
 function getSectionActions(section, actions, lockedActions, filter) {
     let used = new Set();
-    let lists = [customActions, pluginCustomActions];
+    let lists = "pinned"==section ? [customActions] : [customActions, pluginCustomActions];
     for (let l=0, llen=lists.length; l<llen; ++l) {
         let list = lists[l];
         if (list && list[section]) {
@@ -74,10 +74,6 @@ function getSectionActions(section, actions, lockedActions, filter) {
 const NO_ALL_PLAYER_ACTIONS = new Set(['item', 'artist', 'album', 'track', 'queue-track', 'year', 'genre', 'settings', 'playlist', 'playlist-track', 'album-track']);
 
 function getCustomActions(id, lockedActions, filter, ignoreAllPlayerActions) {
-    if (undefined==id) {
-        return undefined;
-    }
-
     let actions = [];
     if (customActions || pluginCustomActions) {
         if (undefined==id) {
@@ -208,6 +204,18 @@ function doReplacements(string, player, item) {
         val = val.replaceAll("+$"+ACTION_KEYS[i], "").replaceAll("$"+ACTION_KEYS[i]+"+", "").replaceAll("$"+ACTION_KEYS[i], "");
     }
     return val;
+}
+
+// A plugin's lmsbrowse action can ask for the page it opens to be an online artist's page ("type":"artist"
+// in its lmsbrowse), so the page gets the artist header and image as one opened from an "artist-link" row does.
+function customActionPage(action, page, image) {
+    if (action.lmsbrowse && "artist"==action.lmsbrowse.type) {
+        page.stdItem = STD_ITEM_ONLINE_ARTIST;
+        if (undefined!=image) {
+            page.image = image;
+        }
+    }
+    return page;
 }
 
 function doCustomAction(action, player, item) {
