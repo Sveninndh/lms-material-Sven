@@ -427,7 +427,7 @@ Vue.component('lms-ui-settings', {
     <div class="dialog-padding"></div>
     <v-header class="dialog-section-header">{{i18n('User')}}</v-header>
     <v-list-tile>
-     <v-select :items="userids" :label="i18n('User-ID')" v-model="userid" item-text="label" item-value="key"></v-select>
+     <v-select :items="userids" :label="i18n('User ID')" v-model="userid" item-text="label" item-value="key"></v-select>
     </v-list-tile>
     <v-list-tile-sub-title style="padding-bottom:16px">{{i18n('User ID that is sent with every request to Lyrion. It must be assigned to the desired account in plugins that support this function.')}}</v-list-tile-sub-title>
 
@@ -835,7 +835,7 @@ Vue.component('lms-ui-settings', {
                 { key:3, label:i18n("Blank screen")},
                 { key:4, label:i18n("Web page")}
                 ];
-            this.userids = [{ key: '', label: i18n('None') }]; //#Sven 2026-02-10
+            this.userids = [{ key: '', label:i18n('None') }]; //#Sven 2026-02-10
                 for (let i = 1; i <= 9; i++) {
                     const v = String(i).padStart(3, '0')
                     this.userids.push({ key: v, label: v })

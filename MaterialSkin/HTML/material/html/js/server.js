@@ -177,16 +177,41 @@ function parseTitleFormat(titleFormat, titleFormatWeb) {
 }
 
 function lmsCommand(playerid, command, commandId, timeout) {
+/*    
+    const stackLines = (new Error().stack || '')
+        .split('\n')
+        .map(s => s.trim())
+        .filter(s => s && !s.startsWith('Error') && !s.includes('lmsCommand'));
+    const caller = stackLines[0] || 'unknown';
+*/    
     const URL = "/jsonrpc.js";
     var data = { id: undefined==commandId ? 0 : commandId, method: "slim.request", params: [playerid, command]};
 
-    let userid = getLocalStorageVal('userid', ''); //Sven 2026-02-10
-    if (userid.length > 0) {
-        data.params[1] = [].concat(data.params[1], 'user_id:' + userid); //Sven 2026-02-10
-    } else if (bus && bus.$store && bus.$store.state && bus.$store.state.user && bus.$store.state.user.id!=-1) {
-        data.params[1].push("user_id:"+bus.$store.state.user.id);
-    }
 
+    if (bus && bus.$store && bus.$store.state) { //Sven 2026-12-02
+        if ( bus.$store.state.userid && bus.$store.state.userid!='---') {
+            if (Array.isArray(command) && command.length > 0 && (command[0]=="qobuz" || command[1]=="home-extra")) { 
+                // data.params[1].push("user_id:"+getLocalStorageVal('userid', '')); //Sven 2026-02-10
+                // Hier ist das Problem das einige slim.requests falsch Werte zurückliefern wenn der Parameter 'user_id' einfach angehängt wird
+                // Es wird daher nur an die Requests angehängt die an Qobuz-Plugin selbst gehen und dort verarbeitet werden.
+                // Man könnte allgemeingültiger auch nach dem vierten Parameter 'menu' fragen.
+                data.params[1].push("user_id:"+bus.$store.state.userid); 
+            }    
+        }
+        else if (bus.$store.state.user && bus.$store.state.user.id!=-1) {
+            data.params[1].push("user_id:"+bus.$store.state.user.id);
+        }
+    }
+/*
+    console.log('[lmsCommand]', {
+        caller,
+        playerid,
+        command: Array.isArray(command) ? [...command] : command,
+        commandId,
+        timeout,
+        data
+    }); 
+*/
     // Set player's library to current vlib
     if (lmsOptions.setPlayerLibrary && undefined!=playerid && bus && bus.$store && bus.$store.state && bus.$store.state.player && bus.$store.state.player.id==playerid && undefined!=bus.$store.state.library && command.length>=3) {
         if ( (command[0]=="playlistcontrol" && (command[1]=="cmd:load" || bus.$store.state.player.trkcount==0)) ||

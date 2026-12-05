@@ -25,7 +25,7 @@ sub handleExtra {
     my ($class, $client, $cb, $args) = @_;
 
     my @cmd = ($class->tag, 'items', $args->{index}, $args->{quantity}, 'menu:1');
-    push(@cmd, "user_id:$args->{userId}") if $args->{userId};
+    push(@cmd, "user_id:$args->{user_id}") if $args->{user_id};
     push(@cmd, "features:$args->{features}") if $args->{features};
 
     Slim::Control::Request::executeRequest($client, \@cmd,

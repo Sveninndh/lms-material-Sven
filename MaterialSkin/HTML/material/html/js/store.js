@@ -41,6 +41,8 @@ function updateUiSettings(state, val) {
                 setDesktopWideCoverPad(state.nowPlayingFull);
             } else if ('tinted'==key) {
                 themeChanged = true;
+            } else if ('userid'==key) { //Sven 2026-12-02
+                bus.$emit('refresh-home');
             }
         }
     }
